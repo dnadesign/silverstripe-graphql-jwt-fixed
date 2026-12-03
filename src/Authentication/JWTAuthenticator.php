@@ -28,6 +28,7 @@ use Lcobucci\JWT\UnencryptedToken;
 use Lcobucci\JWT\Validation\Constraint\IdentifiedBy;
 use Lcobucci\JWT\Validation\Constraint\IssuedBy;
 use Lcobucci\JWT\Validation\Constraint\PermittedFor;
+use Lcobucci\JWT\Validation\Constraint\SignedWith;
 use Lcobucci\JWT\Validation\Constraint\StrictValidAt;
 use Lcobucci\JWT\Token\RegisteredClaims;
 use LogicException;
@@ -199,8 +200,8 @@ class JWTAuthenticator extends MemberAuthenticator
             return InMemory::plainText($key);
         }
 
-        // Build key from path
-        return InMemory::file('file://' . $path, $password);
+        // Build key from path (lcobucci wants a string passphrase, not null)
+        return InMemory::file('file://' . $path, $password ?? '');
     }
 
     /**
@@ -379,9 +380,16 @@ class JWTAuthenticator extends MemberAuthenticator
      {
      // @see https://lcobucci-jwt.readthedocs.io/en/latest/upgrading/#replace-tokenverify-and-tokenvalidate-with-validation-api
 
+         // Never trust a token whose record has no UID to check against
+         if (!$record->UID) {
+             return false;
+         }
+
          // todo: is this relevant from the old code? $validator->setIssuer($request->getHeader('Origin'));
          $this->config->setValidationConstraints(
 //            new IssuedBy($request->getHeader('Origin')),
+            // Verify the signature, or any self-made token would pass
+            new SignedWith($this->config->signer(), $this->getPublicKey()),
             new PermittedFor(Director::absoluteBaseURL()),
             new IdentifiedBy($record->UID),
             new StrictValidAt(new SystemClock(new DateTimeZone(date_default_timezone_get())))
